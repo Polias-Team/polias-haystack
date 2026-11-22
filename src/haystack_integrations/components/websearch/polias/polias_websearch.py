@@ -1,0 +1,306 @@
+# SPDX-FileCopyrightText: 2026-present Polias <hallo@polias.eu>
+#
+# SPDX-License-Identifier: MIT
+
+from typing import Any
+
+from haystack import Document, component, default_from_dict, default_to_dict, logging
+from haystack.utils import Secret, deserialize_secrets_inplace
+from haystack.utils.requests_utils import async_request_with_retry, request_with_retry
+
+logger = logging.getLogger(__name__)
+
+POLIAS_API_URL = "https://api.polias.eu/v1"
+
+_AREA_PARAM = {"legal": "recht", "official": "amtlich"}
+_AREA_NAME = {"recht": "legal", "amtlich": "official"}
+
+
+def _clean(meta: dict[str, Any]) -> dict[str, Any]:
+    return {key: val for key, val in meta.items() if val not in (None, "")}
+
+
+class _PoliasBase:
+    def __init__(
+        self,
+        api_key: Secret,
+        top_k: int | None,
+        areas: list[str] | None,
+        lang: str | None,
+        country: str | None,
+        timeout: int,
+        max_retries: int,
+    ) -> None:
+        self.api_key = api_key
+        self.top_k = top_k
+        self.areas = areas
+        self.lang = lang
+        self.country = country
+        self.timeout = timeout
+        self.max_retries = max_retries
+
+    def to_dict(self) -> dict[str, Any]:
+        """
+        Serializes the component to a dictionary.
+
+        :returns: Dictionary with serialized data.
+        """
+        return default_to_dict(
+            self,
+            api_key=self.api_key.to_dict(),
+            top_k=self.top_k,
+            areas=self.areas,
+            lang=self.lang,
+            country=self.country,
+            timeout=self.timeout,
+            max_retries=self.max_retries,
+        )
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Any:
+        """
+        Deserializes the component from a dictionary.
+
+        :param data: Dictionary to deserialize from.
+        :returns: Deserialized component.
+        """
+        deserialize_secrets_inplace(data["init_parameters"], keys=["api_key"])
+        return default_from_dict(cls, data)
+
+    def _headers(self) -> dict[str, str]:
+        return {"Accept": "application/json", "Authorization": f"Bearer {self.api_key.resolve_value() or ''}"}
+
+    def _get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+        response = request_with_retry(
+            attempts=self.max_retries,
+            method="GET",
+            url=POLIAS_API_URL + path,
+            params={k: v for k, v in params.items() if v not in (None, "")},
+            headers=self._headers(),
+            timeout=self.timeout,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def _get_async(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+        response = await async_request_with_retry(
+            attempts=self.max_retries,
+            method="GET",
+            url=POLIAS_API_URL + path,
+            params={k: v for k, v in params.items() if v not in (None, "")},
+            headers=self._headers(),
+            timeout=self.timeout,
+        )
+        response.raise_for_status()
+        return response.json()
+
+
+@component
+class PoliasWebSearch(_PoliasBase):
+    """
+    Searches the web, news, official sources and law with Polias and returns the results as Haystack Documents.
+
+    Polias is a search engine with its own index, hosted in the EU. You need an API key from
+    [api.polias.eu/account](https://api.polias.eu/account).
+
+    ### Usage example
+
+    ```python
+    from haystack.utils import Secret
+    from haystack_integrations.components.websearch.polias import PoliasWebSearch
+
+    websearch = PoliasWebSearch(api_key=Secret.from_env_var("POLIAS_API_KEY"), top_k=5, areas=["web", "legal"])
+    result = websearch.run(query="Kündigung Eigenbedarf")
+    documents = result["documents"]
+    links = result["links"]
+    ```
+    """
+
+    def __init__(
+        self,
+        api_key: Secret = Secret.from_env_var("POLIAS_API_KEY"),
+        top_k: int | None = 10,
+        areas: list[str] | None = None,
+        lang: str | None = None,
+        country: str | None = None,
+        timeout: int = 20,
+        max_retries: int = 3,
+    ) -> None:
+        """
+        Initialize the PoliasWebSearch component.
+
+        :param api_key: Polias API key. Defaults to the `POLIAS_API_KEY` environment variable.
+        :param top_k: Maximum number of results (1–10).
+        :param areas: Areas to search: `"web"`, `"news"` (last 30 days), `"legal"` (court decisions and legislation)
+            and `"official"` (websites of public authorities; not together with `"web"`). Defaults to web search.
+        :param lang: Index language: `"de"` (default) or `"en"` (focus on technical topics).
+        :param country: Prefer results from a country: `"de"`, `"at"` or `"ch"`.
+        :param timeout: Timeout in seconds for the HTTP request.
+        :param max_retries: Maximum number of retry attempts on transient failures.
+        """
+        _PoliasBase.__init__(self, api_key, top_k, areas, lang, country, timeout, max_retries)
+
+    def _params(self, query: str, top_k: int | None) -> dict[str, Any]:
+        return {
+            "q": query,
+            "count": top_k if top_k is not None else self.top_k,
+            "result_filter": ",".join(_AREA_PARAM.get(a, a) for a in (self.areas or [])),
+            "lang": self.lang,
+            "land": self.country,
+        }
+
+    @component.output_types(documents=list[Document], links=list[str])
+    def run(self, query: str, top_k: int | None = None) -> dict[str, Any]:
+        """
+        Search with Polias and return the results as Documents.
+
+        :param query: Search query, up to 200 characters.
+        :param top_k: Optional per-run override of the maximum number of results.
+        :returns: A dictionary with:
+            - `documents`: List of Documents with the snippet as content.
+            - `links`: List of URLs from the search results.
+        """
+        return self._parse(self._get("/search", self._params(query, top_k)))
+
+    @component.output_types(documents=list[Document], links=list[str])
+    async def run_async(self, query: str, top_k: int | None = None) -> dict[str, Any]:
+        """
+        Asynchronously search with Polias and return the results as Documents.
+
+        :param query: Search query, up to 200 characters.
+        :param top_k: Optional per-run override of the maximum number of results.
+        :returns: A dictionary with `documents` and `links`.
+        """
+        return self._parse(await self._get_async("/search", self._params(query, top_k)))
+
+    @staticmethod
+    def _parse(data: dict[str, Any]) -> dict[str, Any]:
+        if "results" in data:
+            blocks = {"web": data["results"]}
+        else:
+            blocks = {a: data.get(a, {}).get("results", []) for a in data.get("result_filter", [])}
+        documents: list[Document] = []
+        links: list[str] = []
+        for area, results in blocks.items():
+            for r in results:
+                url = r.get("url", "")
+                documents.append(
+                    Document(
+                        content=r.get("snippet", ""),
+                        meta=_clean(
+                            {
+                                "title": r.get("title"),
+                                "link": url,
+                                "area": _AREA_NAME.get(area, area),
+                                "published": r.get("page_age"),
+                                "notice": r.get("hinweis"),
+                            }
+                        ),
+                    )
+                )
+                if url:
+                    links.append(url)
+        return {"documents": documents, "links": links}
+
+
+@component
+class PoliasAISearch(_PoliasBase):
+    """
+    Searches with Polias for use in AI answers.
+
+    Each result carries licence details and, where the licence allows, a longer excerpt. Legal results include the
+    full text where the licence allows it.
+
+    ### Usage example
+
+    ```python
+    from haystack_integrations.components.websearch.polias import PoliasAISearch
+
+    search = PoliasAISearch(top_k=3, areas=["web", "legal"])
+    documents = search.run(query="Mietminderung Schimmel")["documents"]
+    ```
+    """
+
+    def __init__(
+        self,
+        api_key: Secret = Secret.from_env_var("POLIAS_API_KEY"),
+        top_k: int | None = 5,
+        areas: list[str] | None = None,
+        lang: str | None = None,
+        country: str | None = None,
+        timeout: int = 30,
+        max_retries: int = 3,
+    ) -> None:
+        """
+        Initialize the PoliasAISearch component.
+
+        :param api_key: Polias API key. Defaults to the `POLIAS_API_KEY` environment variable.
+        :param top_k: Maximum number of results per area (1–10).
+        :param areas: Areas: `"web"`, `"news"` and `"legal"`. Defaults to web and news.
+        :param lang: Index language: `"de"` (default) or `"en"`.
+        :param country: Prefer results from a country: `"de"`, `"at"` or `"ch"`.
+        :param timeout: Timeout in seconds for the HTTP request.
+        :param max_retries: Maximum number of retry attempts on transient failures.
+        """
+        _PoliasBase.__init__(self, api_key, top_k, areas, lang, country, timeout, max_retries)
+
+    def _params(self, query: str, top_k: int | None) -> dict[str, Any]:
+        return {
+            "q": query,
+            "count": top_k if top_k is not None else self.top_k,
+            "scope": ",".join(self.areas or []),
+            "lang": self.lang,
+            "land": self.country,
+        }
+
+    @component.output_types(documents=list[Document], links=list[str])
+    def run(self, query: str, top_k: int | None = None) -> dict[str, Any]:
+        """
+        Search with Polias and return Documents for AI answers.
+
+        :param query: Search query, up to 200 characters.
+        :param top_k: Optional per-run override of the maximum number of results per area.
+        :returns: A dictionary with `documents` (excerpt or full text as content) and `links`.
+        """
+        return self._parse(self._get("/ki", self._params(query, top_k)))
+
+    @component.output_types(documents=list[Document], links=list[str])
+    async def run_async(self, query: str, top_k: int | None = None) -> dict[str, Any]:
+        """
+        Asynchronously search with Polias and return Documents for AI answers.
+
+        :param query: Search query, up to 200 characters.
+        :param top_k: Optional per-run override of the maximum number of results per area.
+        :returns: A dictionary with `documents` and `links`.
+        """
+        return self._parse(await self._get_async("/ki", self._params(query, top_k)))
+
+    @staticmethod
+    def _parse(data: dict[str, Any]) -> dict[str, Any]:
+        documents: list[Document] = []
+        links: list[str] = []
+        for area in ("web", "news", "official", "legal"):
+            for r in data.get(area) or []:
+                url = r.get("url", "")
+                documents.append(
+                    Document(
+                        content=r.get("volltext") or r.get("excerpt") or r.get("snippet") or "",
+                        meta=_clean(
+                            {
+                                "title": r.get("title") or r.get("titel"),
+                                "link": url,
+                                "area": area,
+                                "date": r.get("as_of") or r.get("date"),
+                                "license": r.get("license") or r.get("lizenz"),
+                                "notice": r.get("notice") or r.get("hinweis"),
+                                "court": r.get("court"),
+                                "case_number": r.get("case_number"),
+                                "ecli": r.get("ecli"),
+                                "full_text": bool(r.get("volltext")),
+                            }
+                        ),
+                    )
+                )
+                if url:
+                    links.append(url)
+        return {"documents": documents, "links": links}

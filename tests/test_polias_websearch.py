@@ -1,0 +1,78 @@
+import os
+from unittest.mock import Mock, patch
+
+import pytest
+from haystack import Pipeline
+from haystack.utils import Secret
+
+from haystack_integrations.components.websearch.polias import PoliasAISearch, PoliasWebSearch
+
+MOD = "haystack_integrations.components.websearch.polias.polias_websearch"
+
+
+def _resp(payload):
+    r = Mock()
+    r.json.return_value = payload
+    r.raise_for_status.return_value = None
+    return r
+
+
+def test_to_from_dict(monkeypatch):
+    monkeypatch.setenv("POLIAS_API_KEY", "pol_env")
+    c = PoliasWebSearch(top_k=3, areas=["web", "legal"], country="at")
+    d = c.to_dict()
+    assert d["init_parameters"]["api_key"] == {"type": "env_var", "env_vars": ["POLIAS_API_KEY"], "strict": True}
+    assert "pol_env" not in str(d)
+    c2 = PoliasWebSearch.from_dict(d)
+    assert c2.areas == ["web", "legal"] and c2.country == "at"
+
+
+def test_pipeline_roundtrip(monkeypatch):
+    monkeypatch.setenv("POLIAS_API_KEY", "pol_env")
+    p = Pipeline()
+    p.add_component("search", PoliasAISearch(areas=["legal"]))
+    assert Pipeline.loads(p.dumps()).get_component("search").areas == ["legal"]
+
+
+@patch(f"{MOD}.request_with_retry")
+def test_web_search(mock_req):
+    mock_req.return_value = _resp(
+        {
+            "result_filter": ["web", "legal"],
+            "web": {"results": [{"title": "W", "url": "https://w", "snippet": "s"}]},
+            "legal": {"results": [{"title": "L", "url": "https://l", "snippet": "l", "hinweis": "Quelle"}]},
+        }
+    )
+    out = PoliasWebSearch(api_key=Secret.from_token("pol_t"), areas=["web", "legal"]).run("q", top_k=4)
+    kwargs = mock_req.call_args.kwargs
+    assert kwargs["url"] == "https://api.polias.eu/v1/search"
+    assert kwargs["params"] == {"q": "q", "count": 4, "result_filter": "web,recht"}
+    assert kwargs["headers"]["Authorization"] == "Bearer pol_t"
+    assert out["links"] == ["https://w", "https://l"]
+    assert [d.meta["area"] for d in out["documents"]] == ["web", "legal"]
+    assert out["documents"][1].meta["notice"] == "Quelle"
+
+
+@patch(f"{MOD}.request_with_retry")
+def test_ai_search_full_text(mock_req):
+    mock_req.return_value = _resp({"legal": [{"titel": "U", "url": "https://u", "volltext": "VT", "lizenz": "CC0"}]})
+    out = PoliasAISearch(api_key=Secret.from_token("pol_t"), areas=["legal"]).run("q")
+    assert mock_req.call_args.kwargs["params"]["scope"] == "legal"
+    doc = out["documents"][0]
+    assert doc.content == "VT" and doc.meta["full_text"] is True and doc.meta["license"] == "CC0"
+
+
+@pytest.mark.skipif(not os.environ.get("POLIAS_API_KEY"), reason="needs POLIAS_API_KEY")
+@pytest.mark.integration
+def test_live():
+    out = PoliasWebSearch(top_k=3, areas=["web", "legal"]).run("VIII ZR 15/23")
+    assert out["documents"] and out["links"]
+    ai = PoliasAISearch(top_k=2, areas=["legal"]).run("Mietminderung Schimmel")
+    assert any(d.meta.get("full_text") for d in ai["documents"])
+
+
+@pytest.mark.skipif(not os.environ.get("POLIAS_API_KEY"), reason="needs POLIAS_API_KEY")
+@pytest.mark.integration
+async def test_live_async():
+    out = await PoliasWebSearch(top_k=2, areas=["news"]).run_async("bundestag")
+    assert all(d.meta["area"] == "news" for d in out["documents"])
