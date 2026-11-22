@@ -37,6 +37,9 @@ The areas are:
 - `legal`: court decisions and legislation;
 - `official`: websites of public authorities in Germany, Austria, Switzerland and the EU. Use it without `web`.
 
+With `web` and other areas, the results are shared: each other area gets `top_k` divided by the number of areas
+(rounded down), web gets the rest. `top_k=5` with `["web", "legal"]` gives 3 web and 2 legal results.
+
 ### PoliasAISearch
 
 This component returns documents for AI answers. Each document has licence details. Where the licence allows, it holds a

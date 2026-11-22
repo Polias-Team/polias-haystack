@@ -46,11 +46,32 @@ def test_web_search(mock_req):
     out = PoliasWebSearch(api_key=Secret.from_token("pol_t"), areas=["web", "legal"]).run("q", top_k=4)
     kwargs = mock_req.call_args.kwargs
     assert kwargs["url"] == "https://api.polias.eu/v1/search"
-    assert kwargs["params"] == {"q": "q", "count": 4, "result_filter": "web,recht"}
+    assert kwargs["params"] == {"q": "q", "count": 4, "result_filter": "web,recht", "recht_count": 2}
     assert kwargs["headers"]["Authorization"] == "Bearer pol_t"
     assert out["links"] == ["https://w", "https://l"]
     assert [d.meta["area"] for d in out["documents"]] == ["web", "legal"]
     assert out["documents"][1].meta["notice"] == "Quelle"
+
+
+@pytest.mark.parametrize(
+    ("areas", "top_k", "expected"),
+    [
+        (["web", "legal"], 5, {"recht_count": 2}),
+        (["web", "news"], 10, {"news_count": 5}),
+        (["web", "news", "legal"], 5, {"news_count": 1, "recht_count": 1}),
+        (["legal", "web"], 4, {"recht_count": 2}),
+        (["web", "legal"], 1, {}),
+        (["news", "legal"], 5, {}),
+        (["web"], 5, {}),
+        (None, 5, {}),
+    ],
+)
+@patch(f"{MOD}.request_with_retry")
+def test_web_search_shares_results_with_web(mock_req, areas, top_k, expected):
+    mock_req.return_value = _resp({"result_filter": [], "web": {"results": []}})
+    PoliasWebSearch(api_key=Secret.from_token("pol_t"), areas=areas).run("q", top_k=top_k)
+    params = mock_req.call_args.kwargs["params"]
+    assert {k: v for k, v in params.items() if k in ("recht_count", "news_count")} == expected
 
 
 @patch(f"{MOD}.request_with_retry")

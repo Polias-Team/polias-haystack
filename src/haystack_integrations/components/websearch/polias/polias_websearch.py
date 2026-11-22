@@ -14,10 +14,27 @@ POLIAS_API_URL = "https://api.polias.eu/v1"
 
 _AREA_PARAM = {"legal": "recht", "official": "amtlich"}
 _AREA_NAME = {"recht": "legal", "amtlich": "official"}
+_COUNT_PARAM = {"recht": "recht_count", "news": "news_count"}
 
 
 def _clean(meta: dict[str, Any]) -> dict[str, Any]:
     return {key: val for key, val in meta.items() if val not in (None, "")}
+
+
+def _area_counts(areas: list[str], count: int | None) -> dict[str, int]:
+    """
+    Share the results between web and the other areas.
+
+    Without explicit shares, the API adds news and legal results to a web search only when they match the query
+    well. Each other area gets count // len(areas) results, web gets the rest.
+    """
+    others = [a for a in areas if a in _COUNT_PARAM]
+    if "web" not in areas or not others or not count:
+        return {}
+    share = count // len(areas)
+    if share < 1:
+        return {}
+    return dict.fromkeys((_COUNT_PARAM[a] for a in others), share)
 
 
 class _PoliasBase:
@@ -133,6 +150,9 @@ class PoliasWebSearch(_PoliasBase):
         :param top_k: Maximum number of results (1–10).
         :param areas: Areas to search: `"web"`, `"news"` (last 30 days), `"legal"` (court decisions and legislation)
             and `"official"` (websites of public authorities; not together with `"web"`). Defaults to web search.
+            With `"web"` and other areas, the results are shared: each other area gets `top_k` divided by the number
+            of areas (rounded down), web gets the rest; `top_k=5` with `["web", "legal"]` gives 3 web and 2 legal
+            results.
         :param lang: Index language: `"de"` (default) or `"en"` (focus on technical topics).
         :param country: Prefer results from a country: `"de"`, `"at"` or `"ch"`.
         :param timeout: Timeout in seconds for the HTTP request.
@@ -141,12 +161,15 @@ class PoliasWebSearch(_PoliasBase):
         _PoliasBase.__init__(self, api_key, top_k, areas, lang, country, timeout, max_retries)
 
     def _params(self, query: str, top_k: int | None) -> dict[str, Any]:
+        count = top_k if top_k is not None else self.top_k
+        areas = [_AREA_PARAM.get(a, a) for a in (self.areas or [])]
         return {
             "q": query,
-            "count": top_k if top_k is not None else self.top_k,
-            "result_filter": ",".join(_AREA_PARAM.get(a, a) for a in (self.areas or [])),
+            "count": count,
+            "result_filter": ",".join(areas),
             "lang": self.lang,
             "land": self.country,
+            **_area_counts(areas, count),
         }
 
     @component.output_types(documents=list[Document], links=list[str])
