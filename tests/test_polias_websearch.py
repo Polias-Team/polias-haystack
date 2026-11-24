@@ -5,13 +5,18 @@ import pytest
 from haystack import Pipeline
 from haystack.utils import Secret
 
-from haystack_integrations.components.websearch.polias import PoliasAISearch, PoliasWebSearch
+from haystack_integrations.components.websearch.polias import (
+    PoliasAISearch,
+    PoliasError,
+    PoliasWebSearch,
+)
 
 MOD = "haystack_integrations.components.websearch.polias.polias_websearch"
 
 
 def _resp(payload):
     r = Mock()
+    r.status_code = 200
     r.json.return_value = payload
     r.raise_for_status.return_value = None
     return r
@@ -32,6 +37,16 @@ def test_pipeline_roundtrip(monkeypatch):
     p = Pipeline()
     p.add_component("search", PoliasAISearch(areas=["legal"]))
     assert Pipeline.loads(p.dumps()).get_component("search").areas == ["legal"]
+
+
+@patch(f"{MOD}.request_with_retry")
+def test_wrong_key_gives_readable_error(mock_req):
+    r = Mock()
+    r.status_code = 401
+    r.json.return_value = {"error": "API key missing or unknown"}
+    mock_req.return_value = r
+    with pytest.raises(PoliasError, match="Polias API error 401: API key missing or unknown"):
+        PoliasWebSearch(api_key=Secret.from_token("pol_wrong")).run(query="Berlin")
 
 
 @patch(f"{MOD}.request_with_retry")

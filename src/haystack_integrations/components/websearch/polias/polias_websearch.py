@@ -4,6 +4,7 @@
 
 from typing import Any
 
+import httpx
 from haystack import Document, component, default_from_dict, default_to_dict, logging
 from haystack.utils import Secret, deserialize_secrets_inplace
 from haystack.utils.requests_utils import async_request_with_retry, request_with_retry
@@ -15,6 +16,21 @@ POLIAS_API_URL = "https://api.polias.eu/v1"
 _AREA_PARAM = {"legal": "recht", "official": "amtlich"}
 _AREA_NAME = {"recht": "legal", "amtlich": "official"}
 _COUNT_PARAM = {"recht": "recht_count", "news": "news_count"}
+
+
+class PoliasError(Exception):
+    """Raised when the Polias API answers with an error (wrong key, no credit, bad request ...)."""
+
+
+def _raise_for_status(response: Any) -> None:
+    """Turns an HTTP error into a readable message, like "Polias API error 401: API key missing or unknown"."""
+    if response.status_code < 400:
+        return
+    try:
+        message = response.json().get("error") or response.text
+    except ValueError:
+        message = response.text
+    raise PoliasError(f"Polias API error {response.status_code}: {message}")
 
 
 def _clean(meta: dict[str, Any]) -> dict[str, Any]:
@@ -88,27 +104,35 @@ class _PoliasBase:
         return {"Accept": "application/json", "Authorization": f"Bearer {self.api_key.resolve_value() or ''}"}
 
     def _get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
-        response = request_with_retry(
-            attempts=self.max_retries,
-            method="GET",
-            url=POLIAS_API_URL + path,
-            params={k: v for k, v in params.items() if v not in (None, "")},
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
+        try:
+            response = request_with_retry(
+                attempts=self.max_retries,
+                method="GET",
+                url=POLIAS_API_URL + path,
+                params={k: v for k, v in params.items() if v not in (None, "")},
+                headers=self._headers(),
+                timeout=self.timeout,
+            )
+        except httpx.HTTPStatusError as error:
+            _raise_for_status(error.response)
+            raise
+        _raise_for_status(response)
         return response.json()
 
     async def _get_async(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
-        response = await async_request_with_retry(
-            attempts=self.max_retries,
-            method="GET",
-            url=POLIAS_API_URL + path,
-            params={k: v for k, v in params.items() if v not in (None, "")},
-            headers=self._headers(),
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
+        try:
+            response = await async_request_with_retry(
+                attempts=self.max_retries,
+                method="GET",
+                url=POLIAS_API_URL + path,
+                params={k: v for k, v in params.items() if v not in (None, "")},
+                headers=self._headers(),
+                timeout=self.timeout,
+            )
+        except httpx.HTTPStatusError as error:
+            _raise_for_status(error.response)
+            raise
+        _raise_for_status(response)
         return response.json()
 
 
