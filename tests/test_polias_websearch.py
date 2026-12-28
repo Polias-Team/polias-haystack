@@ -112,3 +112,26 @@ def test_live():
 async def test_live_async():
     out = await PoliasWebSearch(top_k=2, areas=["news"]).run_async("bundestag")
     assert all(d.meta["area"] == "news" for d in out["documents"])
+
+
+@pytest.mark.parametrize(
+    ("country", "expected"),
+    [
+        (None, {}),
+        ("", {}),
+        ("nl", {"country": "NL"}),
+        ("LV", {"country": "LV"}),
+        ("at", {"country": "AT", "land": "at"}),
+        ("de, at", {"country": "DE,AT", "land": "de,at"}),
+    ],
+)
+def test_country_selects_index(country, expected):
+    for cls in (PoliasWebSearch, PoliasAISearch):
+        params = cls(api_key=Secret.from_token("pol_t"), country=country)._params("q", 3)
+        assert {k: v for k, v in params.items() if k in ("country", "land", "lang") and v is not None} == expected
+
+
+
+def test_lang_still_works():
+    params = PoliasWebSearch(api_key=Secret.from_token("pol_t"), lang="en")._params("q", 3)
+    assert params["lang"] == "en"

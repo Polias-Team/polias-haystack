@@ -33,6 +33,22 @@ def _raise_for_status(response: Any) -> None:
     raise PoliasError(f"Polias API error {response.status_code}: {message}")
 
 
+def _country_params(country: str | None) -> dict[str, str]:
+    """
+    Turn a country code into API parameters.
+
+    `country` selects the index of that country. Germany, Austria and Switzerland share one index; there, `land`
+    additionally prefers results from the given country.
+    """
+    codes = [c.strip().upper() for c in (country or "").split(",") if c.strip()]
+    if not codes:
+        return {}
+    params = {"country": ",".join(codes)}
+    if all(c in ("DE", "AT", "CH") for c in codes):
+        params["land"] = ",".join(codes).lower()
+    return params
+
+
 def _clean(meta: dict[str, Any]) -> dict[str, Any]:
     return {key: val for key, val in meta.items() if val not in (None, "")}
 
@@ -177,8 +193,9 @@ class PoliasWebSearch(_PoliasBase):
             With `"web"` and other areas, the results are shared: each other area gets `top_k` divided by the number
             of areas (rounded down), web gets the rest; `top_k=5` with `["web", "legal"]` gives 3 web and 2 legal
             results.
-        :param lang: Index language: `"de"` (default) or `"en"` (focus on technical topics).
-        :param country: Prefer results from a country: `"de"`, `"at"` or `"ch"`.
+        :param lang: Older option that still works (`"de"` or `"en"`). If both are given, `lang` wins over `country`.
+        :param country: Search the index of a country: `"de"`, `"at"`, `"ch"` (one shared index, results from the given
+            country are preferred), `"nl"`, `"be"`, `"se"`, `"dk"`, `"no"`, `"fi"`, `"ee"`, `"lv"` or `"us"`.
         :param timeout: Timeout in seconds for the HTTP request.
         :param max_retries: Maximum number of retry attempts on transient failures.
         """
@@ -192,7 +209,7 @@ class PoliasWebSearch(_PoliasBase):
             "count": count,
             "result_filter": ",".join(areas),
             "lang": self.lang,
-            "land": self.country,
+            **_country_params(self.country),
             **_area_counts(areas, count),
         }
 
@@ -284,8 +301,9 @@ class PoliasAISearch(_PoliasBase):
         :param api_key: Polias API key. Defaults to the `POLIAS_API_KEY` environment variable.
         :param top_k: Maximum number of results per area (1–10).
         :param areas: Areas: `"web"`, `"news"` and `"legal"`. Defaults to web and news.
-        :param lang: Index language: `"de"` (default) or `"en"`.
-        :param country: Prefer results from a country: `"de"`, `"at"` or `"ch"`.
+        :param lang: Older option that still works (`"de"` or `"en"`). If both are given, `lang` wins over `country`.
+        :param country: Search the index of a country. AI search is available for `"de"`, `"at"`, `"ch"`,
+            `"se"` and `"us"`.
         :param timeout: Timeout in seconds for the HTTP request.
         :param max_retries: Maximum number of retry attempts on transient failures.
         """
@@ -297,7 +315,7 @@ class PoliasAISearch(_PoliasBase):
             "count": top_k if top_k is not None else self.top_k,
             "scope": ",".join(self.areas or []),
             "lang": self.lang,
-            "land": self.country,
+            **_country_params(self.country),
         }
 
     @component.output_types(documents=list[Document], links=list[str])
