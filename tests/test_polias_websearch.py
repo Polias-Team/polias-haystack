@@ -121,8 +121,9 @@ async def test_live_async():
         ("", {}),
         ("nl", {"country": "NL"}),
         ("LV", {"country": "LV"}),
-        ("at", {"country": "AT", "land": "at"}),
-        ("de, at", {"country": "DE,AT", "land": "de,at"}),
+        ("at", {"country": "AT"}),
+        ("ie", {"country": "IE"}),
+        ("de, at", {"country": "DE,AT"}),
     ],
 )
 def test_country_selects_index(country, expected):

@@ -35,8 +35,7 @@ The areas are:
 - `web`;
 - `news`: articles from the last 30 days;
 - `legal`: court decisions and legislation;
-- `official`: websites of public authorities in Germany, Austria, Switzerland, the Netherlands, Sweden, Denmark,
-  Norway, Finland, Estonia and Latvia, and of the EU. Use it without `web`.
+- `official`: websites of public authorities ([available countries](https://api.polias.eu/search)). Use it without `web`.
 
 With `web` and other areas, the results are shared: each other area gets `top_k` divided by the number of areas
 (rounded down), web gets the rest. `top_k=5` with `["web", "legal"]` gives 3 web and 2 legal results.
@@ -57,12 +56,11 @@ Please show the source notice (`meta["notice"]`) with legal results.
 
 ### Options
 
-- `country`: the country whose index is searched. `"de"`, `"at"` and `"ch"` share one index and prefer results from
-  the given country; without `country`, Polias searches this index. Available countries:
-  - web: `de`, `at`, `ch`, `li`, `nl`, `se`, `dk`, `no`, `fi`, `ee`, `lv`, and `us` for searches in English
-  - news: `de`, `at`, `ch`, `li`, `nl`, `be`, `se`, `dk`, `no`, `fi`, `it`, `pl`, `us`
-  - official sources: `de`, `at`, `ch`, `li`, `nl`, `se`, `dk`, `no`, `fi`, `ee`, `lv`
-  - AI search: `de`, `at`, `ch`, `li`, `se`, `us`
+- `country`: the country to search in. With `"de"`, `"at"` or `"ch"`, pages from the given country are preferred;
+  without `country`, Polias searches Germany, Austria and Switzerland. Available countries:
+  - web and AI search: `de`, `at`, `ch`, `li`, `nl`, `se`, `dk`, `no`, `fi`, `ee`, `lv`, and `ie` for searches in English
+  - news and official sources: see the [documentation](https://api.polias.eu/search)
+  - law: `de`, `at`, `ch`, `eu`, `es`, `fr`, `ie`, `nl`
 
   The code is passed on as it is, so countries added later work without an update. If a country is not available for an
   area, the error message lists the available ones.
