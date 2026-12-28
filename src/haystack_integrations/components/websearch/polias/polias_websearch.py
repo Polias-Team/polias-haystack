@@ -195,7 +195,7 @@ class PoliasWebSearch(_PoliasBase):
             results.
         :param lang: Older option that still works (`"de"` or `"en"`). If both are given, `lang` wins over `country`.
         :param country: Search the index of a country: `"de"`, `"at"`, `"ch"` (one shared index, results from the given
-            country are preferred), `"nl"`, `"be"`, `"se"`, `"dk"`, `"no"`, `"fi"`, `"ee"`, `"lv"` or `"us"`.
+            country are preferred), `"nl"`, `"se"`, `"dk"`, `"no"`, `"fi"`, `"ee"`, `"lv"` or `"us"`.
         :param timeout: Timeout in seconds for the HTTP request.
         :param max_retries: Maximum number of retry attempts on transient failures.
         """
