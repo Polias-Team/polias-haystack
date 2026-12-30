@@ -52,7 +52,8 @@ search = PoliasAISearch(top_k=3, areas=["web", "legal"])
 documents = search.run(query="Mietminderung Schimmel")["documents"]
 ```
 
-Please show the source notice (`meta["notice"]`) with legal results.
+Please show the source notice (`meta["notice"]`) with legal results. Where the licence asks for it, `meta["attribution"]`
+names author, licence and changes as JSON text. Please show it with the text.
 
 ### Options
 

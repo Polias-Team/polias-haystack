@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import json
 from typing import Any
 
 import httpx
@@ -345,6 +346,7 @@ class PoliasAISearch(_PoliasBase):
         for area in ("web", "news", "official", "legal"):
             for r in data.get(area) or []:
                 url = r.get("url", "")
+                attribution = r.get("attribution")
                 documents.append(
                     Document(
                         content=r.get("volltext") or r.get("excerpt") or r.get("snippet") or "",
@@ -355,6 +357,8 @@ class PoliasAISearch(_PoliasBase):
                                 "area": area,
                                 "date": r.get("as_of") or r.get("date"),
                                 "license": r.get("license") or r.get("lizenz"),
+                                # JSON text, because some document stores only take flat metadata
+                                "attribution": json.dumps(attribution, ensure_ascii=False) if attribution else None,
                                 "notice": r.get("notice") or r.get("hinweis"),
                                 "court": r.get("court"),
                                 "case_number": r.get("case_number"),

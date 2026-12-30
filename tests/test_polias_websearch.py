@@ -1,3 +1,4 @@
+import json
 import os
 from unittest.mock import Mock, patch
 
@@ -96,6 +97,16 @@ def test_ai_search_full_text(mock_req):
     assert mock_req.call_args.kwargs["params"]["scope"] == "legal"
     doc = out["documents"][0]
     assert doc.content == "VT" and doc.meta["full_text"] is True and doc.meta["license"] == "CC0"
+
+
+@patch(f"{MOD}.request_with_retry")
+def test_attribution(mock_req):
+    attribution = {"title": "W", "license": "CC BY-SA 4.0", "author": "Änne", "answers": [{"author": "B"}]}
+    web = [{"title": "W", "url": "https://w", "excerpt": "e", "attribution": attribution}, {"title": "X", "url": "https://x"}]
+    mock_req.return_value = _resp({"web": web})
+    docs = PoliasAISearch(api_key=Secret.from_token("pol_t")).run("q")["documents"]
+    assert json.loads(docs[0].meta["attribution"]) == attribution and "Änne" in docs[0].meta["attribution"]
+    assert "attribution" not in docs[1].meta
 
 
 @pytest.mark.skipif(not os.environ.get("POLIAS_API_KEY"), reason="needs POLIAS_API_KEY")
