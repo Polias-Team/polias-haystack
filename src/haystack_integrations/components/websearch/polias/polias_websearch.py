@@ -192,8 +192,8 @@ class PoliasWebSearch(_PoliasBase):
             results.
         :param lang: Older option that still works (`"de"` or `"en"`). If both are given, `country` is used.
         :param country: Search in a country: `"de"`, `"at"`, `"ch"` (pages from the given country are
-            preferred), `"nl"`, `"se"`, `"dk"`, `"no"`, `"fi"`, `"ee"`, `"lv"`, `"lt"`, `"bg"` or
-            `"ie"`.
+            preferred), `"nl"`, `"se"`, `"dk"`, `"no"`, `"fi"`, `"ee"`, `"lv"`, `"lt"`, `"bg"`,
+            `"pl"` or `"ie"`.
         :param timeout: Timeout in seconds for the HTTP request.
         :param max_retries: Maximum number of retry attempts on transient failures.
         """
@@ -301,8 +301,8 @@ class PoliasAISearch(_PoliasBase):
         :param areas: Areas: `"web"`, `"news"` and `"legal"`. Defaults to web and news.
         :param lang: Older option that still works (`"de"` or `"en"`). If both are given, `country` is used.
         :param country: Search in a country: `"de"`, `"at"`, `"ch"` (pages from the given country are
-            preferred), `"nl"`, `"se"`, `"dk"`, `"no"`, `"fi"`, `"ee"`, `"lv"`, `"lt"`, `"bg"` or
-            `"ie"`.
+            preferred), `"nl"`, `"se"`, `"dk"`, `"no"`, `"fi"`, `"ee"`, `"lv"`, `"lt"`, `"bg"`,
+            `"pl"` or `"ie"`.
         :param timeout: Timeout in seconds for the HTTP request.
         :param max_retries: Maximum number of retry attempts on transient failures.
         """
